@@ -1,0 +1,66 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import sys
+import os
+
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from metrics.l2_discrepancy import calculate_l2_discrepancy_squared
+from sequences.generators import generate_random_points, generate_sobol_points
+from selectors_l2.greedy_oscillating import select_greedy_oscillating
+from selectors_l2.greedy import select_greedy_add
+from selectors_l2.greedy_kernel import select_greedy_add_kernel
+from selectors_l2.greedy_oscillating_kernel import select_greedy_oscillating_kernel
+from pathlib import Path
+import time
+
+bases = {"Anchored Sob","Unanchored Sob"}
+methods = {"Greedy Add","Oscillating"}
+size = [2**i for i in range(5,10)]
+dims = [3,10]
+K = 8
+output_base_dir = Path("./code/point_generation/generated_data")
+
+for dim in dims:
+    for b in bases:
+        for m in methods:
+            for n in size:
+                # 2. 出力ディレクトリの作成 (例: generated_data/Anchored_Sob/Oscillating/dim_3/n_32/)
+                save_dir = output_base_dir / b.replace(" ", "_") / m.replace(" ", "_") / f"dim_{dim}"
+                save_dir.mkdir(parents=True, exist_ok=True)
+                file_name = f"n_{n:02d}.csv"
+                save_path = save_dir / file_name
+                # 既にファイルが存在する場合はスキップ（再実行時の時短）
+                if save_path.exists():
+                    continue
+
+                start_time = time.time()
+
+                results = []
+                for i in range(30):
+                    print(f"  [Trial {i+1}th] Generating points...(dim = {dim}, base = {b}, method = {m}, size = {n})", end="\r")
+                    candidates = generate_random_points(m=n*K, s=dim, seed=i)
+                    # 3. 各アルゴリズムの実行
+                    if b == "Anchored Sob":
+                        if m == "Greedy Add":
+                            points = select_greedy_add(candidates, n=n)
+                        else:
+                            points = select_greedy_oscillating(candidates, n=n, alpha=0.3)
+                    else: # Unanchored Sob
+                        if m == "Greedy Add":
+                            points = select_greedy_add_kernel(candidates, n=n)
+                        else:
+                            points = select_greedy_oscillating_kernel(
+                                candidates, n=n, alpha=0.5, max_iter=1000, kernel_alpha=1
+                            )
+                    
+                    # DataFrame化して trial_id を付与
+                    df_trial = pd.DataFrame(points, columns=[f"coord_{j+1}" for j in range(dim)])
+                    df_trial.insert(0, "point_id", range(n))
+                    df_trial.insert(0, "trial_id", i)
+                    results.append(df_trial)
+                 # 30回分を縦に連結
+                df_final = pd.concat(results, ignore_index=True)
+                # 4. 結果の出力
+                df_final.to_csv(save_path, index=False)
